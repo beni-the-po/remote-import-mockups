@@ -99,14 +99,16 @@
 	.env-item:last-child { border-bottom: 0; }
 	.env-item .env-name { color: #272833; font-weight: 600; text-decoration: underline; }
 	.env-item .env-sites { color: #6b6c7e; margin: 4px 0; }
-	.site-picker { border: 1px solid #e7e7ed; border-radius: 4px; }
-	.site-picker-toolbar { align-items: center; border-bottom: 1px solid #e7e7ed; display: flex; gap: 16px; padding: 12px 16px; }
-	.site-picker-toolbar .form-control { max-width: 320px; }
-	.site-picker table { margin-bottom: 0; }
-	.site-picker td, .site-picker th { vertical-align: top; }
-	.site-picker th { white-space: nowrap; }
-	.site-picker .site-check { width: 48px; }
-	.sites-empty { background: #f7f8f9; border: 1px dashed #cdced9; border-radius: 4px; color: #6b6c7e; padding: 24px; text-align: center; }
+	.env-check-list { border: 1px solid #e7e7ed; border-radius: 4px; }
+	.env-check { align-items: center; border-bottom: 1px solid #e7e7ed; display: flex; gap: 12px; padding: 10px 12px; }
+	.env-check:last-child { border-bottom: 0; }
+	.env-check.disabled { background: #f7f8f9; }
+	.env-check.disabled .env-check-name { color: #a7a9bc; }
+	.env-check .env-state { align-items: center; display: inline-flex; flex: 0 0 16px; justify-content: center; }
+	.env-check .env-url { color: #6b6c7e; font-size: 0.75rem; }
+	.env-check .custom-control-label { cursor: pointer; }
+	.env-check.disabled .custom-control-label { cursor: not-allowed; }
+	.dest-status { align-items: center; color: #6b6c7e; display: flex; gap: 8px; min-height: 40px; }
 
 	/* Notes drawer */
 	.notes-drawer { background: #fff; border-left: 1px solid #e7e7ed; box-shadow: -4px 0 16px rgba(0, 0, 0, 0.08); height: 100vh; overflow-y: auto; padding: 24px; position: fixed; right: 0; top: 0; width: 440px; z-index: 1500; }
@@ -207,12 +209,20 @@
 
 <div class="proto-bar">
 	<span class="proto-tag">PROTOTYPE</span>
-	<span>LPD-104518 Remote Import</span>
+	<span>LPD-71352 Remote Import</span>
 	<span class="remote-banner" hidden id="remoteBanner"></span>
 	<span class="source-controls">Scope:</span>
 	<div class="btn-group source-controls" role="group">
 		<button class="btn btn-secondary btn-sm" data-scope="company" type="button">Company</button>
-		<button class="btn btn-secondary btn-sm" data-scope="site" type="button">Site (Corporate Site)</button>
+		<button class="btn btn-secondary btn-sm" data-scope="site" type="button">Site</button>
+		<button class="btn btn-secondary btn-sm" data-scope="space" type="button">Space</button>
+		<button class="btn btn-secondary btn-sm" data-scope="assetLibrary" type="button">Asset Library</button>
+		<button class="btn btn-secondary btn-sm" data-scope="designLibrary" type="button">Design Library</button>
+	</div>
+	<span class="source-controls">Remote Import permission:</span>
+	<div class="btn-group source-controls" role="group">
+		<button class="btn btn-secondary btn-sm" data-permission="on" type="button">On</button>
+		<button class="btn btn-secondary btn-sm" data-permission="off" type="button">Off</button>
 	</div>
 	<span class="source-controls">View:</span>
 	<div class="btn-group source-controls" role="group">
@@ -417,11 +427,6 @@
 					<div aria-live="polite" class="mt-3" id="testConnectionResult"></div>
 				</div>
 
-				<div class="section-title mt-5 mb-2">Sites</div>
-				<p class="text-secondary small">Once the connection details are ready, load the sites available in the remote environment and select the ones users can send remote imports to. Only the selected sites are shown when starting a remote import. An environment without sites is also valid.</p>
-				<button class="btn btn-secondary btn-sm mb-3" id="loadSitesButton" type="button"></button>
-				<div aria-live="polite" id="siteSelection"></div>
-
 				<div class="mt-4">
 					<button class="btn btn-primary mr-2" id="saveEnvButton" type="button">Save</button>
 					<button class="btn btn-secondary" id="cancelEnvButton" type="button">Cancel</button>
@@ -431,7 +436,7 @@
 	</div>
 </div>
 
-<!-- Send to Environment(s) / Site(s) modal -->
+<!-- Send modal (remote import) -->
 <div class="modal-backdrop fade show" hidden id="modalBackdrop"></div>
 <div class="modal fade show" id="sendModal" role="dialog" tabindex="-1">
 	<div class="modal-dialog modal-dialog-centered">
@@ -448,11 +453,12 @@
 				</div>
 				<div class="form-group mb-0">
 					<label>Environments</label>
-					<div id="envSelect"></div>
+					<p class="text-secondary small mb-2">The connection to each environment is tested when this window opens. Environments that cannot be reached cannot be selected.</p>
+					<div aria-live="polite" id="envChecks"></div>
 				</div>
-				<div hidden id="siteSection">
-					<div class="section-title">Site(s) for Selected Environment(s)</div>
-					<div id="siteSelects"></div>
+				<div hidden id="destSection">
+					<div class="section-title" id="destSectionTitle"></div>
+					<div id="destRows"></div>
 				</div>
 			</div>
 			<div class="modal-footer">
@@ -475,29 +481,29 @@
 		<h2 class="h4 m-0">Remote Import Notes</h2>
 		<button aria-label="Close" class="btn btn-monospaced btn-unstyled" id="notesClose" type="button"><svg class="lexicon-icon"><use href="#times"></use></svg></button>
 	</div>
-	<h3>Agreements (LPD-104518)</h3>
+	<h3>Agreements (epic LPD-71352)</h3>
 	<ul>
 		<li>Export and Remote Import are separate processes, executed in two separate steps. No changes to the export process.</li>
-		<li>New kebab option on a <strong>Successful</strong> export: <strong>Send to Environment(s)</strong>. It can be executed as many times as the user wants.</li>
+		<li>New kebab option on a <strong>Successful</strong> export, from any scope: <strong>Send to Environment(s)</strong>. It can be executed as many times as the user wants, to as many environments as the user wants at the same time.</li>
 		<li>The user names the remote import (required). That name is what every target environment shows in its import processes list.</li>
-		<li>Company scope: any environment can be selected, with or without sites. No site selection.</li>
-		<li>Site scope: only environments with sites; one or more sites per environment.</li>
-		<li>One toast on start, regardless of how many destinations were selected.</li>
-		<li>Each remote environment reports back its result; one notification per result, with the environment name.</li>
+		<li><strong>Connection test when the modal opens (AC27, AC28):</strong> every registered environment is listed and its connection is tested. While the test runs, the environment shows a spinner and cannot be selected. If it fails, an error icon is shown before its name (hover it for the reason) and it cannot be selected. Demo: <strong>Dev</strong> fails.</li>
+		<li><strong>Company scope (AC6):</strong> any environment whose test succeeds can be selected. No destination selection.</li>
+		<li><strong>Site, Space, Asset Library and Design Library scopes (AC7, AC8, AC29 to AC32):</strong> selecting an environment automatically loads its destinations of the export's type from the remote environment (spinner while loading). The user searches and selects one or more per environment. Unselecting an environment drops its destinations. Demo: <strong>QA</strong> cannot return its destinations (error), and <strong>Production</strong> has no design libraries (empty message). Either case blocks Send until the environment is unselected.</li>
+		<li>One toast on start, regardless of how many destinations were selected. Each destination reports back its result; one notification per result, with the environment name.</li>
 		<li>Import details live in the remote environment; the toast and the notifications link there.</li>
-		<li>Remote environments are configured in Instance Settings. Port is required. Sites are optional.</li>
-		<li>Sites are not typed in by hand. Once the connection details are filled in, <strong>Load Sites</strong> calls the remote environment and lists its sites (spinner while loading). The admin selects which ones are related to the environment, and only the selected sites are shown when starting a remote import. Editing an environment shows its selected sites and a <strong>Refresh Sites</strong> button that gets the current list from the remote: the selected sites that still exist stay selected (with their current names), new remote sites appear unselected, and selected sites that were deleted in the remote are removed from the list with a warning naming them (applied on Save). Changing a connection value clears the loaded list and keeps only the selected sites.</li>
-		<li>The Add/Edit Remote Environment page has a <strong>Test Connection</strong> button. It tests the values in the form (no need to save), shows a spinner while running, and shows the result inline (success or error with the reason). Changing a connection field clears the result. Saving after a test stores the result as the environment's connection status in the list.</li>
+		<li><strong>Remote environments (AC12 to AC14, AC16 to AC20):</strong> the administrator only configures the environment itself (name and connection). Environments do not store sites, spaces, asset libraries or design libraries. The Add/Edit page has a <strong>Test Connection</strong> button that tests the values in the form without saving them.</li>
+		<li><strong>Permission (AC33 to AC35):</strong> a global Remote Import permission, held only by the Administrator role by default. Without it, Send to Environment(s) is not shown in the actions menu or on the details page (use the "Remote Import permission" toggle above). The API also rejects the request with a permission error (not shown in this prototype).</li>
 	</ul>
 	<h3>Open Questions</h3>
 	<ul>
-		<li>Final action name: "Send to Environment(s)" or "Propagate"? (The prototype uses "Send to Environment(s)".)</li>
-		<li>Company-scope modal title: the prototype uses "Send to Environment(s)".</li>
+		<li>Final action name: the epic and the product use "Execute Remote Import"; the Figma and this prototype use "Send to Environment(s)".</li>
+		<li>Modal title per scope: the prototype uses "Send to Environment(s)", "Send to Site(s)", "Send to Space(s)", "Send to Asset Libraries" and "Send to Design Libraries".</li>
 		<li>Is the Name prefilled with the export name? (The prototype starts it empty.)</li>
 		<li>View Details: the prototype opens a details page (general info, export configuration, content counts). The "Remote Imports" history section is a proposal, not in the design.</li>
 		<li>With several destinations, "View in destination(s)" expands a list of links in the toast. Is that the intended behavior?</li>
-		<li>Do multiple remote imports run in parallel? (The prototype simulates parallel runs.)</li>
+		<li>When several destinations in the same environment are selected, are they imported one after another (LPD-109753 allows only one content promotion process at a time per instance)?</li>
 		<li>Can the environment selector be reused for remote staging or per-asset remote import?</li>
+		<li>Remote Environments now lives in its own Control Panel entry (LPD-118187); this prototype still shows it under Instance Settings.</li>
 	</ul>
 </aside>
 
@@ -548,53 +554,53 @@ function paginationBar(count) {
 /* Seed data (from the Figma screenshots) */
 
 const ENVIRONMENTS = [
-	{host: 'uat.acme.com', id: 1, name: 'UAT', path: '/', port: '8080', secure: false, status: 'connected', sites: [
-		{name: 'Corporate Site', siteId: '20121'},
-		{name: 'Global', siteId: '20100'},
-		{name: 'HQ Workspace', siteId: '20187'},
-	]},
-	{host: 'prod.acme.com', id: 2, name: 'Production', path: '/', port: '443', secure: true, status: 'connected', sites: [
-		{name: 'Corporate Site', siteId: '30121'},
-	]},
-	{host: 'dev.acme.internal', id: 3, name: 'Dev', path: '/', port: '8080', secure: false, status: 'connected', sites: []},
+	{host: 'uat.acme.com', id: 1, name: 'UAT', path: '/', port: '8080', secure: false, status: 'connected'},
+	{host: 'prod.acme.com', id: 2, name: 'Production', path: '/', port: '443', secure: true, status: 'connected'},
+	{host: 'dev.acme.internal', id: 3, name: 'Dev', path: '/', port: '8080', secure: false, status: 'connected'},
+	{host: 'qa.acme.com', id: 4, name: 'QA', path: '/', port: '8080', secure: false, status: 'connected'},
 ];
 
-/* Demo outcomes: Dev is the broken environment, UAT completes with errors */
+/* Demo outcomes: Dev is the broken environment, UAT completes with errors, QA answers the connection test but cannot return its destinations */
 const IMPORT_RESULT_BY_ENV = {Dev: 'failed', UAT: 'completedWithErrors'};
 const FAILING_CONNECTION_ENVS = ['Dev'];
+const FAILING_DESTINATIONS_ENVS = ['QA'];
 
-/* Sites that each remote environment returns when its sites are loaded. HQ Workspace (20187) was deleted in UAT, so refreshing UAT's sites removes it. */
+/* Export scopes. Every scope but Company sends to destinations of its own type, loaded from the remote environment. */
 
-const REMOTE_SITES = {
-	'prod.acme.com': [
-		{name: 'Corporate Site', siteId: '30121'},
-		{name: 'Global', siteId: '30100'},
-		{name: 'Intranet', siteId: '30203'},
-		{name: 'Partner Portal', siteId: '30219'},
-		{name: 'Careers', siteId: '30235'},
-	],
-	'uat.acme.com': [
-		{name: 'Corporate Site', siteId: '20121'},
-		{name: 'Global', siteId: '20100'},
-		{name: 'Intranet', siteId: '20203'},
-		{name: 'Partner Portal', siteId: '20219'},
-		{name: 'Careers', siteId: '20235'},
-		{name: 'Brand Guidelines', siteId: '20251'},
-	],
+const SCOPES = {
+	assetLibrary: {destLabel: 'asset library', destPlural: 'Asset Libraries', label: 'Asset Library', name: 'Brand Assets', title: 'Send to Asset Libraries'},
+	company: {label: 'Instance', title: 'Send to Environment(s)'},
+	designLibrary: {destLabel: 'design library', destPlural: 'Design Libraries', label: 'Design Library', name: 'Core Design System', title: 'Send to Design Libraries'},
+	site: {destLabel: 'site', destPlural: 'Sites', label: 'Site', name: 'Corporate Site', title: 'Send to Site(s)'},
+	space: {destLabel: 'space', destPlural: 'Spaces', label: 'Space', name: 'Marketing', title: 'Send to Space(s)'},
 };
 
-const DEFAULT_REMOTE_SITES = [
-	{name: 'Guest', siteId: '40119'},
-	{name: 'Global', siteId: '40100'},
-	{name: 'Corporate Site', siteId: '40121'},
-	{name: 'Intranet', siteId: '40203'},
-];
+/* What each remote environment returns when its destinations are requested. Production has no design libraries. */
+
+const REMOTE_DESTINATIONS = {
+	default: {
+		assetLibrary: ['Brand Assets', 'Product Images', 'Legal Documents'],
+		designLibrary: ['Core Design System', 'Campaign Templates'],
+		site: ['Corporate Site', 'Global', 'Intranet', 'Partner Portal', 'Careers'],
+		space: ['Marketing', 'Product', 'Sales Enablement', 'Events'],
+	},
+	Production: {
+		assetLibrary: ['Brand Assets', 'Product Images'],
+		designLibrary: [],
+		site: ['Corporate Site', 'Global', 'Intranet', 'Careers'],
+		space: ['Marketing', 'Product'],
+	},
+};
+
+function getRemoteDestinations(env, scope) {
+	return (REMOTE_DESTINATIONS[env.name] || REMOTE_DESTINATIONS.default)[scope];
+}
 
 function isFailingConnection(connection) {
 	return FAILING_CONNECTION_ENVS.includes(connection.name) || ENVIRONMENTS.some((env) => FAILING_CONNECTION_ENVS.includes(env.name) && env.host === connection.host);
 }
 
-let nextEnvId = 4;
+let nextEnvId = 5;
 
 const EXPORTS = {
 	company: [
@@ -608,9 +614,22 @@ const EXPORTS = {
 		{author: 'Beni', completed: new Date(2026, 7, 15, 9, 30), created: new Date(2026, 7, 15, 9, 30), id: 203, name: 'Monthly Invoice Export', status: 'completedWithErrors'},
 		{author: 'David', completed: new Date(2026, 7, 15, 9, 30), created: new Date(2026, 7, 15, 9, 30), error: 'A required structure was not found.', id: 204, name: 'Quarterly Financials Run', status: 'failed'},
 	],
+	space: [
+		{author: 'Mery Sans', completed: new Date(2026, 8, 20, 11, 15), created: new Date(2026, 8, 20, 11, 10), id: 301, name: 'Spring Campaign Content', status: 'successful'},
+		{author: 'Beni', completed: new Date(2026, 8, 2, 16, 40), created: new Date(2026, 8, 2, 16, 30), id: 302, name: 'Event Pages Backup', status: 'completedWithErrors'},
+	],
+	assetLibrary: [
+		{author: 'David', completed: new Date(2026, 8, 18, 8, 50), created: new Date(2026, 8, 18, 8, 20), id: 401, name: 'Brand Assets Backup', status: 'successful'},
+		{author: 'Mery Sans', completed: null, created: new Date(2026, 8, 28, 10, 0), id: 402, name: 'Product Images Export', progress: 38, status: 'inProgress'},
+	],
+	designLibrary: [
+		{author: 'Beni', completed: new Date(2026, 8, 22, 12, 5), created: new Date(2026, 8, 22, 12, 0), id: 501, name: 'Design System Release 3.2', status: 'successful'},
+		{author: 'David', completed: new Date(2026, 8, 10, 9, 45), created: new Date(2026, 8, 10, 9, 40), error: 'A required fragment collection was not found.', id: 502, name: 'Campaign Templates Export', status: 'failed'},
+	],
 };
 
 const state = {
+	canRemoteImport: true,
 	editingEnvId: null,
 	modal: null,
 	notifications: [],
@@ -653,8 +672,32 @@ function show(view) {
 		button.classList.toggle('btn-secondary', !active);
 	});
 
+	renderPermissionButtons();
+
 	window.scrollTo(0, 0);
 }
+
+function renderPermissionButtons() {
+	document.querySelectorAll('[data-permission]').forEach((button) => {
+		const active = (button.dataset.permission === 'on') === state.canRemoteImport;
+
+		button.classList.toggle('btn-primary', active);
+		button.classList.toggle('btn-secondary', !active);
+	});
+}
+
+document.querySelectorAll('[data-permission]').forEach((button) => button.addEventListener('click', () => {
+	state.canRemoteImport = button.dataset.permission === 'on';
+
+	renderPermissionButtons();
+	closeRowMenu();
+
+	if (state.view === 'exportDetails') {
+		renderExportDetails();
+	}
+
+	toast('info', state.canRemoteImport ? 'The user now has the Remote Import permission.' : 'The user no longer has the Remote Import permission. Send to Environment(s) is hidden.');
+}));
 
 function goToEnvironments() {
 	renderEnvList();
@@ -797,7 +840,7 @@ function getExportActions(process) {
 		return actions;
 	}
 
-	if (process.status === 'successful') {
+	if (process.status === 'successful' && state.canRemoteImport) {
 		actions.push({icon: 'share', label: 'Send to Environment(s)', run: () => openSendModal(process)});
 	}
 
@@ -865,6 +908,32 @@ const EXPORT_CONFIG = {
 		file: {name: 'remote-backup.lar', size: '42.3 MB'},
 		pages: {private: 3, public: 18},
 	},
+	space: {
+		content: [
+			{count: 64, label: 'Web Content'},
+			{count: 38, label: 'Documents and Media'},
+			{count: 12, label: 'Categories and Tags'},
+		],
+		file: {size: '18.2 MB'},
+		pages: null,
+	},
+	assetLibrary: {
+		content: [
+			{count: 214, label: 'Documents and Media'},
+			{count: 22, label: 'Web Content'},
+		],
+		file: {size: '312.5 MB'},
+		pages: null,
+	},
+	designLibrary: {
+		content: [
+			{count: 46, label: 'Fragments'},
+			{count: 3, label: 'Style Books'},
+			{count: 9, label: 'Page Templates'},
+		],
+		file: {size: '6.4 MB'},
+		pages: null,
+	},
 };
 
 const REMOTE_SENDS = {
@@ -904,10 +973,10 @@ function renderExportDetails() {
 	const process = detailsProcess;
 	const config = EXPORT_CONFIG[state.scope];
 	const successful = process.status === 'successful';
-	const scopeText = state.scope === 'site' ? 'Site: Corporate Site' : 'Instance';
-	const fileName = state.scope === 'site' ? process.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.lar' : config.file.name;
+	const scopeText = state.scope === 'company' ? 'Instance' : SCOPES[state.scope].label + ': ' + SCOPES[state.scope].name;
+	const fileName = state.scope === 'company' ? config.file.name : process.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.lar';
 
-	const sendButton = successful
+	const sendButton = successful && state.canRemoteImport
 		? '<button class="btn btn-primary" data-details-send type="button">' + icon('share', 'mr-2') + 'Send to Environment(s)</button>'
 		: '';
 	const downloadButton = successful
@@ -1205,19 +1274,46 @@ function createTagSelect(container, config) {
 	return {render};
 }
 
-/* Send to Environment(s) / Site(s) modal */
+/* Send modal: connection test per environment (AC27, AC28), destinations loaded from the remote (AC29 to AC32) */
 
 const sendModal = document.getElementById('sendModal');
 const backdrop = document.getElementById('modalBackdrop');
 const importNameInput = document.getElementById('importName');
+let modalTimers = [];
+
+function isScoped() {
+	return state.scope !== 'company';
+}
 
 function openSendModal(process) {
-	state.modal = {envIds: [], process: process, sites: {}};
+	modalTimers.forEach(clearTimeout);
+	modalTimers = [];
 
-	document.getElementById('sendModalTitle').textContent = state.scope === 'site' ? 'Send to Site(s)' : 'Send to Environment(s)';
+	const modalState = {dests: {}, envIds: [], process: process, tests: {}};
+
+	state.modal = modalState;
+
+	document.getElementById('sendModalTitle').textContent = SCOPES[state.scope].title;
 
 	importNameInput.value = '';
 	setImportNameError(false);
+
+	ENVIRONMENTS.forEach((env) => {
+		modalState.tests[env.id] = 'testing';
+
+		const delay = FAILING_CONNECTION_ENVS.includes(env.name) ? 2200 : 600 + Math.random() * 1200;
+
+		modalTimers.push(setTimeout(() => {
+			if (state.modal !== modalState) {
+				return;
+			}
+
+			modalState.tests[env.id] = FAILING_CONNECTION_ENVS.includes(env.name) ? 'failed' : 'ok';
+
+			renderEnvChecks();
+			updateSendButton();
+		}, delay));
+	});
 
 	renderSendModal();
 
@@ -1227,8 +1323,12 @@ function openSendModal(process) {
 }
 
 function closeSendModal() {
+	modalTimers.forEach(clearTimeout);
+	modalTimers = [];
+
 	sendModal.classList.remove('mockup-open');
 	backdrop.hidden = true;
+	state.modal = null;
 }
 
 document.querySelectorAll('[data-close-modal]').forEach((button) => button.addEventListener('click', closeSendModal));
@@ -1246,74 +1346,162 @@ importNameInput.addEventListener('input', () => {
 	updateSendButton();
 });
 
-importNameInput.addEventListener('blur', () => setImportNameError(!importNameInput.value.trim()));
+importNameInput.addEventListener('blur', () => {
+	if (state.modal) {
+		setImportNameError(!importNameInput.value.trim());
+	}
+});
 
 function findEnv(id) {
 	return ENVIRONMENTS.find((env) => env.id === id);
 }
 
 function renderSendModal() {
+	renderEnvChecks();
+	renderDestinations();
+	updateSendButton();
+}
+
+function renderEnvChecks() {
 	const modalState = state.modal;
+	const container = document.getElementById('envChecks');
 
-	createTagSelect(document.getElementById('envSelect'), {
-		getOptions: () => ENVIRONMENTS.map((env) => {
-			const disabled = state.scope === 'site' && !env.sites.length;
+	if (!ENVIRONMENTS.length) {
+		container.innerHTML = '<div class="sites-empty">There are no remote environments. An administrator can add them in Remote Environments.</div>';
 
-			return {disabled: disabled, hint: disabled ? 'No sites' : '', label: env.name, value: env.id};
-		}),
-		getSelected: () => modalState.envIds,
-		onChange: (envIds) => {
-			envIds.forEach((envId) => {
-				if (!modalState.sites[envId]) {
-					const env = findEnv(envId);
-
-					modalState.sites[envId] = env.sites.length === 1 ? [env.sites[0].name] : [];
-				}
-			});
-
-			Object.keys(modalState.sites).forEach((envId) => {
-				if (!envIds.includes(Number(envId))) {
-					delete modalState.sites[envId];
-				}
-			});
-
-			modalState.envIds = envIds;
-
-			renderSendModal();
-		},
-		placeholder: 'Select environments',
-	});
-
-	const siteSection = document.getElementById('siteSection');
-	const siteSelects = document.getElementById('siteSelects');
-
-	siteSection.hidden = state.scope !== 'site' || !modalState.envIds.length;
-	siteSelects.innerHTML = '';
-
-	if (state.scope === 'site') {
-		modalState.envIds.forEach((envId) => {
-			const env = findEnv(envId);
-			const row = document.createElement('div');
-
-			row.className = 'site-select-row';
-			row.innerHTML = '<label>' + escapeHTML(env.name) + '</label><div class="flex-grow-1"><div></div>' +
-				(modalState.sites[envId].length ? '' : '<div class="form-feedback-item text-danger small mt-1">Select at least one site.</div>') + '</div>';
-
-			siteSelects.appendChild(row);
-
-			createTagSelect(row.querySelector('.flex-grow-1 > div'), {
-				getOptions: () => env.sites.map((site) => ({label: site.name, value: site.name})),
-				getSelected: () => modalState.sites[envId],
-				onChange: (sites) => {
-					modalState.sites[envId] = sites;
-					renderSendModal();
-				},
-				placeholder: 'Select sites',
-			});
-		});
+		return;
 	}
 
+	container.innerHTML = '<div class="env-check-list">' + ENVIRONMENTS.map((env) => {
+		const test = modalState.tests[env.id];
+		const checked = modalState.envIds.includes(env.id);
+		const failedMessage = 'Connection failed. ' + env.name + ' (' + envURL(env) + ') cannot be reached. Check its configuration in Remote Environments.';
+		let stateCell = '';
+		let note = '';
+
+		if (test === 'testing') {
+			stateCell = '<span aria-label="Testing connection" class="loading-animation loading-animation-sm"></span>';
+			note = '<div class="env-url">Testing connection...</div>';
+		}
+		else if (test === 'failed') {
+			stateCell = '<span class="text-danger" title="' + escapeHTML(failedMessage) + '">' + icon('exclamation-full') + '</span>';
+		}
+
+		const disabled = test !== 'ok';
+
+		return '<div class="env-check' + (disabled ? ' disabled' : '') + '"' + (test === 'failed' ? ' title="' + escapeHTML(failedMessage) + '"' : '') + '>' +
+			'<span class="env-state">' + stateCell + '</span>' +
+			'<div class="custom-checkbox custom-control flex-grow-1"><label class="mb-0"><input class="custom-control-input" data-env-check="' + env.id + '" type="checkbox"' + (checked ? ' checked' : '') + (disabled ? ' disabled' : '') + '>' +
+			'<span class="custom-control-label"><span class="env-check-name font-weight-semi-bold">' + escapeHTML(env.name) + '</span><div class="env-url">' + escapeHTML(envURL(env)) + '</div></span></label></div>' +
+			note + '</div>';
+	}).join('') + '</div>';
+}
+
+document.getElementById('envChecks').addEventListener('change', (event) => {
+	const input = event.target.closest('[data-env-check]');
+
+	if (!input || !state.modal) {
+		return;
+	}
+
+	const modalState = state.modal;
+	const env = findEnv(Number(input.dataset.envCheck));
+
+	if (input.checked) {
+		modalState.envIds.push(env.id);
+
+		if (isScoped()) {
+			loadDestinations(env);
+		}
+	}
+	else {
+		modalState.envIds = modalState.envIds.filter((envId) => envId !== env.id);
+
+		delete modalState.dests[env.id];
+	}
+
+	renderDestinations();
 	updateSendButton();
+});
+
+function loadDestinations(env) {
+	const modalState = state.modal;
+	const scope = state.scope;
+	const dest = {options: [], selected: [], status: 'loading'};
+
+	modalState.dests[env.id] = dest;
+
+	modalTimers.push(setTimeout(() => {
+		if (state.modal !== modalState || modalState.dests[env.id] !== dest) {
+			return;
+		}
+
+		if (FAILING_DESTINATIONS_ENVS.includes(env.name)) {
+			dest.status = 'error';
+		}
+		else {
+			dest.options = getRemoteDestinations(env, scope);
+			dest.status = 'loaded';
+		}
+
+		renderDestinations();
+		updateSendButton();
+	}, 1000 + Math.random() * 800));
+}
+
+function renderDestinations() {
+	const modalState = state.modal;
+	const section = document.getElementById('destSection');
+	const rows = document.getElementById('destRows');
+
+	section.hidden = !isScoped() || !modalState.envIds.length;
+	rows.innerHTML = '';
+
+	if (section.hidden) {
+		return;
+	}
+
+	const scope = SCOPES[state.scope];
+
+	document.getElementById('destSectionTitle').textContent = scope.destPlural + ' for Selected Environment(s)';
+
+	modalState.envIds.forEach((envId) => {
+		const env = findEnv(envId);
+		const dest = modalState.dests[envId];
+		const row = document.createElement('div');
+		let body;
+
+		if (dest.status === 'loading') {
+			body = '<div class="dest-status"><span aria-hidden="true" class="loading-animation loading-animation-sm"></span>Loading the ' + scope.destPlural.toLowerCase() + ' of ' + escapeHTML(env.name) + '...</div>';
+		}
+		else if (dest.status === 'error') {
+			body = connectionAlert('danger', 'exclamation-full', 'Error:', 'Could not load the ' + scope.destPlural.toLowerCase() + ' of ' + escapeHTML(env.name) + '. Unselect it to send to the other environments, or try again later.');
+		}
+		else if (!dest.options.length) {
+			body = '<div class="dest-status">' + icon('info-circle') + escapeHTML(env.name) + ' has no ' + scope.destPlural.toLowerCase() + '. Unselect it to continue.</div>';
+		}
+		else {
+			body = '<div></div>' + (dest.selected.length ? '' : '<div class="form-feedback-item text-danger small mt-1">Select at least one ' + scope.destLabel + '.</div>');
+		}
+
+		row.className = 'site-select-row';
+		row.innerHTML = '<label>' + escapeHTML(env.name) + '</label><div class="flex-grow-1">' + body + '</div>';
+
+		rows.appendChild(row);
+
+		if (dest.status === 'loaded' && dest.options.length) {
+			createTagSelect(row.querySelector('.flex-grow-1 > div'), {
+				getOptions: () => dest.options.map((name) => ({label: name, value: name})),
+				getSelected: () => dest.selected,
+				onChange: (selected) => {
+					dest.selected = selected;
+					renderDestinations();
+					updateSendButton();
+				},
+				placeholder: 'Search and select ' + scope.destPlural.toLowerCase(),
+			});
+		}
+	});
 }
 
 function getTargets() {
@@ -1323,11 +1511,11 @@ function getTargets() {
 	modalState.envIds.forEach((envId) => {
 		const env = findEnv(envId);
 
-		if (state.scope === 'company') {
+		if (!isScoped()) {
 			targets.push({env: env, site: null});
 		}
 		else {
-			modalState.sites[envId].forEach((siteName) => targets.push({env: env, site: siteName}));
+			modalState.dests[envId].selected.forEach((name) => targets.push({env: env, site: name}));
 		}
 	});
 
@@ -1336,9 +1524,18 @@ function getTargets() {
 
 function updateSendButton() {
 	const modalState = state.modal;
-	const sitesValid = state.scope === 'company' || modalState.envIds.every((envId) => modalState.sites[envId].length);
 
-	document.getElementById('sendButton').disabled = !importNameInput.value.trim() || !modalState.envIds.length || !sitesValid;
+	if (!modalState) {
+		return;
+	}
+
+	const destsValid = !isScoped() || modalState.envIds.every((envId) => {
+		const dest = modalState.dests[envId];
+
+		return dest && dest.status === 'loaded' && dest.selected.length;
+	});
+
+	document.getElementById('sendButton').disabled = !importNameInput.value.trim() || !modalState.envIds.length || !destsValid;
 }
 
 document.getElementById('sendButton').addEventListener('click', () => {
@@ -1603,10 +1800,10 @@ function renderEnvList() {
 	}
 
 	container.innerHTML = '<div class="env-list">' + ENVIRONMENTS.map((env) => {
-		const sites = env.sites.length ? '<div class="env-sites">' + env.sites.map((site) => escapeHTML(site.name)).join(', ') + '</div>' : '<div class="mt-1"></div>';
+		const url = '<div class="env-sites">' + escapeHTML(envURL(env)) + '</div>';
 
 		return '<div class="env-item"><div class="flex-grow-1">' +
-			'<a class="env-name" data-edit-env="' + env.id + '" href="#">' + escapeHTML(env.name) + '</a>' + sites + CONNECTION_LABELS[env.status] +
+			'<a class="env-name" data-edit-env="' + env.id + '" href="#">' + escapeHTML(env.name) + '</a>' + url + CONNECTION_LABELS[env.status] +
 			'</div><button aria-label="Actions" class="component-action btn btn-monospaced btn-unstyled" data-row-menu="' + env.id + '" type="button">' + icon('ellipsis-v') + '</button></div>';
 	}).join('') + '</div>';
 }
@@ -1664,8 +1861,6 @@ document.getElementById('addEnvButton').addEventListener('click', () => openEnvF
 
 /* Add / Edit Remote Environment form */
 
-let siteSelection = {error: null, loaded: false, loading: false, notice: null, query: '', sites: [], timer: null};
-
 function setFieldError(groupId, visible) {
 	const group = document.getElementById(groupId);
 
@@ -1676,7 +1871,7 @@ function setFieldError(groupId, visible) {
 function openEnvForm(envId) {
 	state.editingEnvId = envId;
 
-	const env = envId ? findEnv(envId) : {host: '', name: '', path: '', port: '', secure: false, sites: []};
+	const env = envId ? findEnv(envId) : {host: '', name: '', path: '', port: '', secure: false};
 	const title = envId ? 'Edit Remote Environment' : 'Add Remote Environment';
 
 	document.getElementById('envFormTitle').textContent = title;
@@ -1691,165 +1886,8 @@ function openEnvForm(envId) {
 
 	resetFormConnectionTest();
 
-	clearTimeout(siteSelection.timer);
-	siteSelection = {error: null, loaded: false, loading: false, notice: null, query: '', sites: env.sites.map((site) => Object.assign({selected: true}, site)), timer: null};
-
-	renderSiteSelection();
 	show('envForm');
 }
-
-/* Sites: loaded from the remote environment, then selected */
-
-function renderLoadSitesButton() {
-	const button = document.getElementById('loadSitesButton');
-
-	button.disabled = siteSelection.loading;
-	button.innerHTML = siteSelection.loading
-		? '<span class="inline-item inline-item-before"><span aria-hidden="true" class="loading-animation loading-animation-sm"></span></span>Loading Sites...'
-		: '<span class="inline-item inline-item-before">' + icon('reload') + '</span>' + (siteSelection.loaded || state.editingEnvId ? 'Refresh Sites' : 'Load Sites');
-}
-
-function selectedSiteCount() {
-	return siteSelection.sites.filter((site) => site.selected).length;
-}
-
-function renderSiteSelection() {
-	renderLoadSitesButton();
-
-	const container = document.getElementById('siteSelection');
-
-	if (siteSelection.loading) {
-		container.innerHTML = '<p class="text-secondary small mb-0">Getting the sites from ' + escapeHTML(envURL(formConnection())) + '...</p>';
-
-		return;
-	}
-
-	const error = [siteSelection.error, siteSelection.notice].filter(Boolean).map((alert) => '<div class="mb-3">' + alert + '</div>').join('');
-
-	if (!siteSelection.sites.length) {
-		container.innerHTML = error + '<div class="sites-empty">' + (siteSelection.loaded
-			? 'The remote environment has no sites.'
-			: 'No sites selected. Fill in the connection details and use Load Sites to get the sites available in the remote environment.') + '</div>';
-
-		return;
-	}
-
-	const hint = siteSelection.loaded
-		? ''
-		: '<p class="text-secondary small">These are the sites selected for this environment. Use Refresh Sites to get the current list of sites from the remote environment and change the selection. The selected sites stay selected.</p>';
-	const search = siteSelection.loaded
-		? '<input aria-label="Search sites" class="form-control form-control-sm" data-site-search placeholder="Search" type="text" value="' + escapeHTML(siteSelection.query) + '">'
-		: '';
-
-	container.innerHTML = error + hint + '<div class="site-picker"><div class="site-picker-toolbar">' + search +
-		'<span class="ml-auto small text-secondary" id="siteSelectionCount"></span></div><div id="siteTable"></div></div>';
-
-	renderSiteTable();
-}
-
-function renderSiteTable() {
-	const query = siteSelection.query.trim().toLowerCase();
-	const rows = siteSelection.sites
-		.map((site, index) => ({index: index, site: site}))
-		.filter((row) => !query || row.site.name.toLowerCase().includes(query) || row.site.siteId.includes(query));
-	const allSelected = siteSelection.sites.length && siteSelection.sites.every((site) => site.selected);
-	const checkbox = (attributes, checked) => '<div class="custom-checkbox custom-control"><label><input class="custom-control-input" ' + attributes + ' type="checkbox"' + (checked ? ' checked' : '') + '><span class="custom-control-label"></span></label></div>';
-
-	document.getElementById('siteSelectionCount').textContent = selectedSiteCount() + ' of ' + siteSelection.sites.length + ' selected';
-
-	document.getElementById('siteTable').innerHTML = '<table class="table table-autofit table-list"><thead><tr>' +
-		'<th class="site-check">' + checkbox('aria-label="Select All Sites" data-site-all', allSelected) + '</th>' +
-		'<th class="table-cell-expand">Site Name</th><th>Remote Site ID</th></tr></thead><tbody>' +
-		(rows.length ? rows.map((row) => {
-			const site = row.site;
-			return '<tr' + (site.selected ? ' class="table-active"' : '') + '><td class="site-check">' + checkbox('aria-label="Select ' + escapeHTML(site.name) + '" data-site-toggle="' + row.index + '"', site.selected) + '</td>' +
-				'<td class="table-cell-expand"><span class="font-weight-semi-bold">' + escapeHTML(site.name) + '</span></td>' +
-				'<td>' + escapeHTML(site.siteId) + '</td></tr>';
-		}).join('') : '<tr><td class="text-center text-secondary" colspan="3">No sites match your search.</td></tr>') +
-		'</tbody></table>';
-}
-
-document.getElementById('loadSitesButton').addEventListener('click', () => {
-	const connection = formConnection();
-
-	setFieldError('fHostGroup', !connection.host);
-	setFieldError('fPortGroup', !connection.port);
-
-	if (!connection.host || !connection.port) {
-		siteSelection.error = connectionAlert('warning', 'warning-full', 'Warning:', 'Fill in Remote Host/IP and Remote Port before loading the sites.');
-		renderSiteSelection();
-
-		return;
-	}
-
-	siteSelection.error = null;
-	siteSelection.loading = true;
-	siteSelection.notice = null;
-	renderSiteSelection();
-
-	siteSelection.timer = setTimeout(() => {
-		siteSelection.loading = false;
-		siteSelection.timer = null;
-
-		if (isFailingConnection(connection)) {
-			siteSelection.error = connectionAlert('danger', 'exclamation-full', 'Error:', 'Could not get the sites from ' + escapeHTML(envURL(connection)) + '. Check the connection details and that remote access between both servers is configured.');
-		}
-		else {
-			const catalog = REMOTE_SITES[connection.host] || DEFAULT_REMOTE_SITES;
-			const previous = {};
-
-			siteSelection.sites.filter((site) => site.selected).forEach((site) => {
-				previous[site.siteId] = site;
-			});
-
-			const sites = catalog.map((remote) => {
-				const kept = previous[remote.siteId];
-
-				delete previous[remote.siteId];
-
-				return kept
-					? Object.assign({}, kept, {name: remote.name})
-					: {name: remote.name, selected: false, siteId: remote.siteId};
-			});
-
-			const removed = Object.keys(previous).map((siteId) => previous[siteId]);
-
-			siteSelection.notice = removed.length
-				? connectionAlert('warning', 'warning-full', 'Warning:', (removed.length === 1 ? 'This selected site no longer exists in the remote environment and was removed from the list: ' : 'These selected sites no longer exist in the remote environment and were removed from the list: ') +
-					removed.map((site) => '<strong>' + escapeHTML(site.name) + '</strong> (' + escapeHTML(site.siteId) + ')').join(', ') + '. Save to apply the change.')
-				: null;
-
-			siteSelection.loaded = true;
-			siteSelection.query = '';
-			siteSelection.sites = sites;
-		}
-
-		renderSiteSelection();
-	}, 1500);
-});
-
-document.getElementById('siteSelection').addEventListener('input', (event) => {
-	if (event.target.matches('[data-site-search]')) {
-		siteSelection.query = event.target.value;
-		renderSiteTable();
-
-		return;
-	}
-
-	if (event.target.matches('[data-site-all]')) {
-		siteSelection.sites.forEach((site) => {
-			site.selected = event.target.checked;
-		});
-		renderSiteTable();
-
-		return;
-	}
-
-	if (event.target.dataset.siteToggle !== undefined) {
-		siteSelection.sites[Number(event.target.dataset.siteToggle)].selected = event.target.checked;
-		renderSiteTable();
-	}
-});
 
 /* Test Connection (form) */
 
@@ -1917,12 +1955,6 @@ document.getElementById('testConnectionButton').addEventListener('click', () => 
 		if (formTest.status || formTest.timer) {
 			resetFormConnectionTest();
 		}
-
-		if (siteSelection.loaded || siteSelection.loading || siteSelection.error) {
-			clearTimeout(siteSelection.timer);
-			siteSelection = {error: null, loaded: false, loading: false, notice: null, query: '', sites: siteSelection.sites.filter((site) => site.selected), timer: null};
-			renderSiteSelection();
-		}
 	});
 });
 
@@ -1932,7 +1964,6 @@ document.getElementById('saveEnvButton').addEventListener('click', () => {
 	const name = document.getElementById('fName').value.trim();
 	const host = document.getElementById('fHost').value.trim();
 	const port = document.getElementById('fPort').value.trim();
-	const sites = siteSelection.sites.filter((site) => site.selected);
 
 	setFieldError('fNameGroup', !name);
 	setFieldError('fHostGroup', !host);
@@ -1942,15 +1973,12 @@ document.getElementById('saveEnvButton').addEventListener('click', () => {
 		return;
 	}
 
-	clearTimeout(siteSelection.timer);
-
 	const values = {
 		host: host,
 		name: name,
 		path: document.getElementById('fPath').value.trim() || '/',
 		port: port,
 		secure: document.getElementById('fSecure').checked,
-		sites: sites.map((site) => ({name: site.name, siteId: site.siteId})),
 	};
 
 	if (formTest.status) {
